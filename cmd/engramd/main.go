@@ -90,6 +90,17 @@ func runServe(configPath string) error {
 	defer func() {
 		_ = d.Close()
 	}()
+	// Read-only operator channel (OP-CHANNEL-SPEC §1): same process,
+	// same store, same single writer. A bind failure is loud but not
+	// fatal: Windows caps UDS paths near 108 chars, and losing memory
+	// service over an auxiliary read surface would be worse than a
+	// logged, dialable failure the CLI reports as unavailable.
+	op, opErr := d.ServeOperator(cfg.OpUDSPath)
+	if opErr != nil {
+		log.Printf("engramd: operator channel unavailable at %s: %v", cfg.OpUDSPath, opErr)
+	} else {
+		defer op.Stop()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error, 1)
@@ -224,6 +235,14 @@ func holderServe(cfg config.Config, d *daemon.Daemon) error {
 	go func() {
 		serveErr <- d.Serve(cfg.UDSPath)
 	}()
+	// The holder also serves the read-only operator channel (SPEC §1).
+	// Non-fatal on failure: see runServe's note (Windows UDS length).
+	op, opErr := d.ServeOperator(cfg.OpUDSPath)
+	if opErr != nil {
+		log.Printf("engramd: operator channel unavailable at %s: %v", cfg.OpUDSPath, opErr)
+	} else {
+		defer op.Stop()
+	}
 	if err := waitSock(cfg.UDSPath, 10*time.Second); err != nil {
 		d.Stop()
 		return err
