@@ -29,3 +29,12 @@ func AsOf(store *truth.Store, subject, predicate string, t int64, axis rpc.Axis,
 	}
 	return out, nil
 }
+
+// AsOfAll is AsOf without the tier filter: the operator channel's
+// history read is not caller-bound (OP-CHANNEL-SPEC §3.4). No status
+// filter for the same reason as AsOf (M6: history is not rewritten by
+// current belief), and no ACL filter because the operator lane is not
+// a caller — it is the local operator's own view of their store.
+func AsOfAll(store *truth.Store, subject, predicate string, t int64, axis rpc.Axis) ([]rpc.Record, error) {
+	return store.QueryExact(subject, predicate, t, axis)
+}

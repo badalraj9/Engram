@@ -127,6 +127,13 @@ func NewServer(cfg config.Config, ports Ports) (*Server, error) {
 // exposure in P5 — inspect is deferred post-v1).
 func (s *Server) Metrics() *telemetry.Registry { return s.metrics }
 
+// Threshold is the currently effective abstain threshold: cfg-seeded,
+// tick-refreshed (FR16). Read-only accessor for the operator channel,
+// which must explain with the same arithmetic the wire recall uses.
+// The caller serializes against ticks (the daemon's read lock); this
+// accessor adds no lock of its own.
+func (s *Server) Threshold() float64 { return s.thresh }
+
 // Serve binds sock (removing a stale file first), chmods 0600, and
 // serves gRPC until Stop or failure. Blocks the caller — the host
 // owns the goroutine, never the server.

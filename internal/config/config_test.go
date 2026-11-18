@@ -181,3 +181,45 @@ func TestLoad_FileDataDirDerivesSocket(t *testing.T) {
 		t.Fatalf("file data_dir must derive the socket: got %q want %q", cfg.UDSPath, want)
 	}
 }
+
+// TestLoad_OpUDSPath pins the operator socket derivation
+// (OP-CHANNEL-SPEC §1): same rule as the gRPC socket — <data dir>/
+// engram-op.sock, so it moves with the store; an explicit
+// op_uds_path/ENGRAM_OP_UDS_PATH wins verbatim.
+func TestLoad_OpUDSPath(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if want := filepath.Join("./engram-data", "engram-op.sock"); cfg.OpUDSPath != want {
+		t.Fatalf("default data dir must derive the op socket: got %q want %q", cfg.OpUDSPath, want)
+	}
+	if cfg.OpUDSPath == cfg.UDSPath {
+		t.Fatalf("op socket must not collide with the gRPC socket: %q", cfg.OpUDSPath)
+	}
+	t.Setenv("ENGRAM_DATA_DIR", "D:\\somewhere\\store")
+	cfg, err = Load("")
+	if err != nil {
+		t.Fatalf("load env: %v", err)
+	}
+	if want := filepath.Join("D:\\somewhere\\store", "engram-op.sock"); cfg.OpUDSPath != want {
+		t.Fatalf("pinned data dir must move the op socket: got %q want %q", cfg.OpUDSPath, want)
+	}
+	t.Setenv("ENGRAM_OP_UDS_PATH", "explicit-op.sock")
+	cfg, err = Load("")
+	if err != nil {
+		t.Fatalf("load explicit: %v", err)
+	}
+	if cfg.OpUDSPath != "explicit-op.sock" {
+		t.Fatalf("env op_uds_path must win verbatim: got %q", cfg.OpUDSPath)
+	}
+	// A hand-built config must carry the path too: Validate is
+	// fail-closed, never a silent derivation.
+	clearEnv(t)
+	hand := Default()
+	hand.OpUDSPath = ""
+	if err := hand.Validate(); err == nil {
+		t.Fatal("empty op_uds_path must fail closed")
+	}
+}

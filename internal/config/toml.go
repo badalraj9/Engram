@@ -26,6 +26,7 @@ func Load(path string) (Config, error) {
 	// below runs against the data dir the file and env ACTUALLY
 	// pinned, not the default one.
 	cfg.UDSPath = ""
+	cfg.OpUDSPath = ""
 	if path != "" {
 		entries, err := parseTOML(path)
 		if err != nil {
@@ -40,6 +41,9 @@ func Load(path string) (Config, error) {
 	}
 	if strings.TrimSpace(cfg.UDSPath) == "" {
 		cfg.UDSPath = filepath.Join(cfg.DataDir, "engram.sock")
+	}
+	if strings.TrimSpace(cfg.OpUDSPath) == "" {
+		cfg.OpUDSPath = filepath.Join(cfg.DataDir, "engram-op.sock")
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -159,6 +163,12 @@ func applyMap(cfg *Config, entries map[string]string) error {
 				return fmt.Errorf("config: bad string for %s", raw)
 			}
 			cfg.UDSPath = s
+		case "op_uds_path":
+			s, ok := unquote(val)
+			if !ok {
+				return fmt.Errorf("config: bad string for %s", raw)
+			}
+			cfg.OpUDSPath = s
 		case "beta":
 			f, err := strconv.ParseFloat(val, 64)
 			if err != nil {
@@ -265,6 +275,7 @@ func applyEnv(cfg *Config) error {
 	checks := []error{
 		set("ENGRAM_DATA_DIR", func(v string) error { cfg.DataDir = v; return nil }),
 		set("ENGRAM_UDS_PATH", func(v string) error { cfg.UDSPath = v; return nil }),
+		set("ENGRAM_OP_UDS_PATH", func(v string) error { cfg.OpUDSPath = v; return nil }),
 		set("ENGRAM_BETA", float(&cfg.Beta)),
 		set("ENGRAM_DIM", integer(&cfg.Dim)),
 		set("ENGRAM_WORKING_CAP", integer(&cfg.WorkingCap)),

@@ -19,7 +19,12 @@ type Config struct {
 	// ENGRAM_DATA_DIR alone moves the socket with the store (STEP 0
 	// ruling: the data dir derives the socket, never the CWD). An
 	// explicit uds_path from any source always wins verbatim.
-	UDSPath          string
+	UDSPath string
+	// OpUDSPath is the read-only operator channel socket
+	// (docs/OP-CHANNEL-SPEC.md §1). Same derivation rule as UDSPath:
+	// <DataDir>/engram-op.sock so it moves with the store; an
+	// explicit op_uds_path from any source wins verbatim.
+	OpUDSPath        string
 	Beta             float64
 	Dim              int
 	WorkingCap       int
@@ -54,6 +59,7 @@ func Default() Config {
 		CompactionGuard:  true,
 	}
 	cfg.UDSPath = filepath.Join(cfg.DataDir, "engram.sock")
+	cfg.OpUDSPath = filepath.Join(cfg.DataDir, "engram-op.sock")
 	return cfg
 }
 
@@ -64,6 +70,9 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.UDSPath) == "" {
 		return errors.New("config: uds_path is required")
+	}
+	if strings.TrimSpace(c.OpUDSPath) == "" {
+		return errors.New("config: op_uds_path is required")
 	}
 	if c.Beta < 0 || c.Beta > 2 {
 		return errors.New("config: beta must be in [0,2]")
