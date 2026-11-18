@@ -88,12 +88,32 @@ type Scored struct {
 // score per normalized subject (ties break by smallest ID),
 // output ordered by score desc, ID tiebreak. Input never mutated.
 func DedupBySubject(in []Scored) []Scored {
+	kept, _ := DedupBySubjectLosses(in)
+	return kept
+}
+
+// DedupBySubjectLosses is DedupBySubject plus the records it dropped
+// (the operator funnel's selection row, SPEC §4.3). Same rules, same
+// order, one implementation: DedupBySubject delegates here so a
+// caller that wants the losers cannot drift from the caller that
+// does not. Precondition: IDs are unique (the recall pool
+// deduplicates by ID before scoring).
+func DedupBySubjectLosses(in []Scored) (kept, dropped []Scored) {
 	best := make(map[string]Scored)
 	for _, s := range in {
 		k := Normalize(s.Record.Subject)
 		cur, ok := best[k]
 		if !ok || s.Score > cur.Score || (s.Score == cur.Score && s.Record.ID < cur.Record.ID) {
 			best[k] = s
+		}
+	}
+	winners := make(map[string]bool, len(best))
+	for _, s := range best {
+		winners[s.Record.ID] = true
+	}
+	for _, s := range in {
+		if !winners[s.Record.ID] {
+			dropped = append(dropped, s)
 		}
 	}
 	out := make([]Scored, 0, len(best))
@@ -106,5 +126,5 @@ func DedupBySubject(in []Scored) []Scored {
 		}
 		return out[i].Record.ID < out[j].Record.ID
 	})
-	return out
+	return out, dropped
 }

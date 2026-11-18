@@ -86,30 +86,47 @@ type Result struct {
 // confidence. Guarantee (DESIGN §1 VALID-NOW): every returned record
 // has status in {ACTIVE, BOTH}, is not staged, and satisfies
 // valid_from <= now < valid_to.
+//
+// The funnel recorder is nil here: explain-only accounting costs one
+// nil-checked call per gate and allocates nothing on the default path
+// (SPEC §4). RecallExplain shares this exact loop with a recorder.
 func Recall(idx *index.Index, store *truth.Store, spec Spec) (Result, error) {
+	res, _, err := recallLoop(idx, store, spec, nil)
+	return res, err
+}
+
+// recallLoop is the one implementation of the read path. Recall and
+// RecallExplain differ only in the recorder they pass — same gates,
+// same arithmetic, no parallel pipeline.
+func recallLoop(idx *index.Index, store *truth.Store, spec Spec, rec *recorder) (Result, *Funnel, error) {
 	if err := spec.Validate(); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	pool := poolCandidates(idx, spec)
+	rec.begin(pool)
 	staged, err := store.ListStaged()
 	if err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	now, err := store.TailOffset()
 	if err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	var scored []processing.Scored
 	confByID := make(map[string]float64)
 	for _, cand := range pool {
 		fresh, err := store.Get(cand.ID)
 		if err != nil {
+			rec.reject(cand.ID, ReasonOther, "vanished")
 			continue
 		}
 		if !processing.IsLiveCandidate(fresh, staged) {
+			code, raw := deadReason(fresh, staged)
+			rec.reject(fresh.ID, code, raw)
 			continue
 		}
 		if !visibleTo(fresh, spec.Caller) {
+			rec.reject(fresh.ID, ReasonTier, "")
 			continue
 		}
 		// VALID-NOW (DESIGN §1): a future-dated event is not
@@ -118,14 +135,24 @@ func Recall(idx *index.Index, store *truth.Store, spec Spec) (Result, error) {
 		// out by the [t-, t+) boundary. Deliberately here, not in
 		// IsLiveCandidate: the gate matcher shares that helper and
 		// gate semantics for SCHEDULED are unratified.
+		//
+		// The window test is split into its two directions so the
+		// funnel can name them: not yet valid vs expired (SPEC §4.3).
 		if fresh.Status == rpc.StatusScheduled {
+			rec.reject(fresh.ID, ReasonScheduled, "")
 			continue
 		}
-		if fresh.ValidTime.From > spec.Now || spec.Now >= fresh.ValidTime.To {
+		if fresh.ValidTime.From > spec.Now {
+			rec.reject(fresh.ID, ReasonScheduled, "not-yet-valid")
+			continue
+		}
+		if spec.Now >= fresh.ValidTime.To {
+			rec.reject(fresh.ID, ReasonExpired, "")
 			continue
 		}
 		hits := hitCount(idx, spec, fresh.ID)
 		if hits == 0 {
+			rec.reject(fresh.ID, ReasonOther, "no-hit")
 			continue
 		}
 		evs := store.FeedbackFor(fresh.ID)
@@ -138,21 +165,39 @@ func Recall(idx *index.Index, store *truth.Store, spec Spec) (Result, error) {
 	// ACL pre-filter already applied per-record above (before any
 	// scoring); the helper-level Visible call is unnecessary here —
 	// stated so the FR13 audit finds the enforcement point.
-	deduped := processing.DedupBySubject(scored)
-	kept, abstained := processing.ApplyThreshold(deduped, spec.Threshold)
+	//
+	// Option B (SPEC §7.4, ratified): threshold BEFORE dedup. The two
+	// orders commute — dedup keeps the subject maximum, so a subject's
+	// fate is identical either way — and this order lands each drop in
+	// the row its meaning promises: below-threshold never scored
+	// enough, selection was good and lost.
+	kept, abstained := processing.ApplyThreshold(scored, spec.Threshold)
+	rec.belowThreshold(scored, kept)
 	if abstained {
-		return Result{Abstained: true}, nil
+		f, err := rec.finish(0, 0, true)
+		if err != nil {
+			return Result{}, nil, err
+		}
+		return Result{Abstained: true}, f, nil
 	}
-	if len(kept) > spec.Budget {
-		kept = kept[:spec.Budget]
+	deduped, dropped := processing.DedupBySubjectLosses(kept)
+	rec.dedupDrops(deduped, dropped)
+	eligible := len(kept)
+	if len(deduped) > spec.Budget {
+		rec.budgetDrops(deduped[spec.Budget:])
+		deduped = deduped[:spec.Budget]
 	}
 	res := Result{}
-	for _, s := range kept {
+	for _, s := range deduped {
 		res.Records = append(res.Records, s.Record)
 		res.Scores = append(res.Scores, s.Score)
 		res.Confidences = append(res.Confidences, confByID[s.Record.ID])
 	}
-	return res, nil
+	f, err := rec.finish(eligible, len(deduped), false)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	return res, f, nil
 }
 
 // poolCandidates unions the three find lanes, deduplicated by ID in
