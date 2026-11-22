@@ -9,4 +9,5 @@ var verbs = map[string]verbFunc{
 	"recall":  runRecall,
 	"history": runHistory,
 	"doctor":  runDoctor,
+	"version": runVersion,
 }

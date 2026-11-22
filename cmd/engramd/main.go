@@ -31,6 +31,7 @@ import (
 	"engram/internal/config"
 	"engram/internal/daemon"
 	"engram/internal/mcpshim"
+	"engram/internal/version"
 )
 
 // dialRetryWindow bounds how long a process that LOST the store race
@@ -55,7 +56,12 @@ func run() error {
 	mcp := flag.Bool("mcp", false, "stdio MCP shim only (dials a live socket, opens no store)")
 	both := flag.Bool("both", false, "co-start: serve socket + stdio MCP in one process")
 	tick := flag.Int64("tick", -1, "one-shot maintenance tick N via the live socket (daemon must run; prints counts)")
+	showVersion := flag.Bool("version", false, "print the build version and exit")
 	flag.Parse()
+	if *showVersion {
+		printVersion()
+		return nil
+	}
 	modes := 0
 	for _, on := range []bool{*mcp, *both, *tick >= 0} {
 		if on {
@@ -75,6 +81,12 @@ func run() error {
 	default:
 		return runServe(*configPath)
 	}
+}
+
+// printVersion is the one stdout write in this package outside the
+// tick verb: --version is a product answer, never protocol noise.
+func printVersion() {
+	fmt.Println(version.Get().String())
 }
 
 // runServe is the P6 serve-only path, unchanged.

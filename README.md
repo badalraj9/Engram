@@ -62,6 +62,21 @@ All design docs live in `docs/`:
 - `docs/CONTRIBUTING.md` — how to contribute (docs first, tests prove clauses)
 - `docs/IDEAS.md` — parking lot: explicitly not decisions
 
+## Install
+
+Pre-release v0.1.0 is cut after the clean-machine gate passes. Until then,
+build from source: `go build -o engram.exe ./cmd/engram` and
+`go build -o engramd.exe ./cmd/engramd`. A release is ONE archive per
+platform containing both binaries:
+
+- `engram` — operator surface: `status`, `recall`, `history`, `doctor`,
+  `version` (facts, exit codes, `--json` everywhere)
+- `engramd` — the memory service and MCP entry point
+
+Windows is the supported target. Linux and macOS archives are
+**experimental**: cross-built and CI-compiled, not yet run through the
+clean-machine gate.
+
 ## Try it
 
 ```sh

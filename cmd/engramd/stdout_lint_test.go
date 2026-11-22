@@ -21,7 +21,8 @@ import (
 // allowedMains names (file, function) pairs where stdout writes are
 // the product: CLI verbs, never MCP paths, never serve mode.
 var allowedMains = map[string]bool{
-	"runTick": true,
+	"runTick":      true,
+	"printVersion": true,
 }
 
 // sanctionedWiring is the one allowed os.Stdout occurrence in MCP

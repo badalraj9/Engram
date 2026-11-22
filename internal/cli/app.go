@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"engram/internal/config"
+	"engram/internal/version"
 )
 
 // Exit codes (owner ruling 2026-11-22): 0 success including ABSTAIN
@@ -133,6 +134,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&a.ConfigPath, "config", "", "TOML config path (empty = defaults + ENGRAM_* env)")
 	fs.BoolVar(&a.JSON, "json", false, "machine-readable JSON on stdout")
 	fs.DurationVar(&a.Timeout, "timeout", DefaultTimeout, "deadline for each dial and call")
+	showVersion := fs.Bool("version", false, "print the build version and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			a.usage(fs, a.Stdout)
@@ -141,6 +143,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(a.Stderr, "engram:", err)
 		a.usage(fs, a.Stderr)
 		return ExitUsage
+	}
+	if *showVersion {
+		fmt.Fprintln(a.Stdout, version.Get().String())
+		return ExitOK
 	}
 	if a.Timeout <= 0 {
 		fmt.Fprintln(a.Stderr, "engram: --timeout must be positive")
