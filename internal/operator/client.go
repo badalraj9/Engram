@@ -91,8 +91,19 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 // serve.
 func (c *Client) Explain(ctx context.Context, req ExplainReq) (ExplainResp, error) {
 	var out ExplainResp
-	err := c.call(ctx, MethodExplain, req, &out)
-	return out, err
+	if err := c.call(ctx, MethodExplain, req, &out); err != nil {
+		return ExplainResp{}, err
+	}
+	// SPEC 4.4: the sum check runs in the CLI and the panel, not only
+	// on the server. A funnel that does not sum is never published -
+	// not clamped, not shown "approximately".
+	if !out.Funnel.SumOK {
+		f := out.Funnel
+		return ExplainResp{}, E(CodeInternal,
+			"funnel sum mismatch: candidates=%d (eligibility_total %d + eligible %d), eligible=%d (selection_total %d + returned %d)",
+			f.Candidates, f.EligibilityTotal, f.Eligible, f.Eligible, f.SelectionTotal, f.Returned)
+	}
+	return out, nil
 }
 
 // Status returns per-status counts, footprint, tick state and holder

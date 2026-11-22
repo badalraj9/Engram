@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,5 +99,38 @@ func TestClient_DialMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent.sock")
 	if _, err := Dial(path); err == nil {
 		t.Fatal("dialing an absent socket must fail")
+	}
+}
+
+// TestClient_RejectsSumMismatch pins SPEC 4.4 on the client side: the
+// sum check runs in the CLI and the panel, not only on the server. A
+// funnel that does not sum never reaches a renderer.
+func TestClient_RejectsSumMismatch(t *testing.T) {
+	p := newFake()
+	p.explain = ExplainResp{Funnel: Funnel{
+		Candidates:       2,
+		EligibilityTotal: 3,
+		Eligible:         1,
+		SelectionTotal:   1,
+		Returned:         0,
+		SumOK:            false,
+	}}
+	path := startServer(t, p)
+	c, err := Dial(path)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = c.Explain(ctx, ExplainReq{Subject: "x", CallerTier: "user"})
+	if err == nil {
+		t.Fatal("a funnel that does not sum must be refused")
+	}
+	if CodeOf(err) != CodeInternal {
+		t.Fatalf("code = %q, want %q (err %v)", CodeOf(err), CodeInternal, err)
+	}
+	if !strings.Contains(err.Error(), "funnel sum mismatch") {
+		t.Fatalf("message must name the mismatch: %v", err)
 	}
 }
