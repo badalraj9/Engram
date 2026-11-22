@@ -68,7 +68,7 @@ func (a *App) dialMemory(ctx context.Context) (*goClient.Client, context.Context
 // dialOperator connects to the read-only operator channel. A missing
 // socket is exit 3 with the path; the operator channel is auxiliary,
 // so callers that do not need it never dial it.
-func (a *App) dialOperator(ctx context.Context) (operator.Reader, context.Context, context.CancelFunc, error) {
+func (a *App) dialOperator(ctx context.Context) (*operator.Client, context.Context, context.CancelFunc, error) {
 	cfg, err := a.config()
 	if err != nil {
 		return nil, nil, nil, err

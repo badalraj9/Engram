@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"engram/internal/config"
@@ -57,9 +58,70 @@ type App struct {
 // *usageError -> 2, *unreachableError -> 3, anything else -> 1.
 type verbFunc func(a *App, ctx context.Context, args []string) error
 
-// verbs is the command table. C1 ships the shell only; C2 adds
-// status, recall and doctor here.
-var verbs = map[string]verbFunc{}
+// flagset builds a verb's flag set. The global flags are bound again
+// here so `engram status --json` and `engram --json status` are the
+// same invocation; help output is suppressed because usage is Run's
+// job.
+func (a *App) flagset(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("engram "+name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.BoolVar(&a.JSON, "json", a.JSON, "machine-readable JSON on stdout")
+	fs.StringVar(&a.ConfigPath, "config", a.ConfigPath, "TOML config path")
+	fs.DurationVar(&a.Timeout, "timeout", a.Timeout, "deadline for each dial and call")
+	return fs
+}
+
+// afterFlags re-checks global values a verb-level flag may have
+// overwritten.
+func (a *App) afterFlags() error {
+	if a.Timeout <= 0 {
+		return usagef("--timeout must be positive")
+	}
+	return nil
+}
+
+// parseAnywhere parses flags wherever they appear, so
+// `engram recall pump --json` and `engram recall --json pump` are the
+// same invocation. The flag package stops at the first positional;
+// this helper peels flags out, keeps positionals in order, and honors
+// `--` as "everything after is positional".
+func parseAnywhere(fs *flag.FlagSet, args []string) ([]string, error) {
+	flags := make([]string, 0, len(args))
+	pos := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			pos = append(pos, arg)
+			continue
+		}
+		name := strings.TrimLeft(arg, "-")
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			name = name[:eq]
+		}
+		flags = append(flags, arg)
+		if f := fs.Lookup(name); f != nil && !isBoolFlag(f) && !strings.Contains(arg, "=") {
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("flag %s needs a value", arg)
+			}
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	if err := fs.Parse(flags); err != nil {
+		return nil, err
+	}
+	return pos, nil
+}
+
+// boolFlag mirrors the flag package's unexported marker interface.
+func isBoolFlag(f *flag.Flag) bool {
+	bf, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && bf.IsBoolFlag()
+}
 
 // Run is the one entry point: parse global flags, dispatch the verb,
 // return the process exit code. It writes only through stdout and

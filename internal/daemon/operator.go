@@ -94,7 +94,7 @@ func (p *opProvider) Explain(_ context.Context, req operator.ExplainReq) (operat
 		})
 	}
 	for _, r := range res.Records {
-		out.Records = append(out.Records, viewOf(r))
+		out.Records = append(out.Records, operator.View(r))
 	}
 	return out, nil
 }
@@ -214,7 +214,7 @@ func (p *opProvider) History(_ context.Context, req operator.HistoryReq) (operat
 	}
 	out := operator.HistoryResp{Records: make([]operator.RecordView, 0, len(recs))}
 	for _, r := range recs {
-		out.Records = append(out.Records, viewOf(r))
+		out.Records = append(out.Records, operator.View(r))
 	}
 	return out, nil
 }
@@ -267,27 +267,6 @@ func funnelOf(f query.Funnel) operator.Funnel {
 		Returned:         f.Returned,
 		Abstained:        f.Abstained,
 		SumOK:            f.SumOK,
-	}
-}
-
-// viewOf maps a stored record onto the wire's record shape.
-func viewOf(r rpc.Record) operator.RecordView {
-	return operator.RecordView{
-		ID:             r.ID,
-		Subject:        r.Subject,
-		Predicate:      r.Predicate,
-		Object:         r.Object,
-		ACL:            string(r.ACL),
-		Status:         string(r.Status),
-		Type:           string(r.Type),
-		BaseConfidence: r.BaseConfidence,
-		ValidFrom:      r.ValidTime.From,
-		ValidTo:        r.ValidTime.To,
-		TxnFrom:        r.Txn.From,
-		TxnTo:          r.Txn.To,
-		Source:         r.Provenance.Source,
-		Session:        r.Provenance.Session,
-		Payload:        r.Payload,
 	}
 }
 
