@@ -50,6 +50,13 @@ type Daemon struct {
 // the log (boot ≡ rebuild proof), and wires the server. The caller
 // owns Serve/Stop + Close.
 func Open(cfg config.Config) (*Daemon, error) {
+	return OpenWith(cfg)
+}
+
+// OpenWith is Open with additive server options (the holder attaches
+// a connection observer so it can tell when the last MCP session is
+// gone). Options never change the wire, the ports or the store.
+func OpenWith(cfg config.Config, opts ...rpc.Option) (*Daemon, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -69,7 +76,7 @@ func Open(cfg config.Config) (*Daemon, error) {
 	}
 	d := &Daemon{store: store, idx: idx, cfg: cfg}
 	d.emitter = intake.NewEmitter(store, idx, cfg.RateLimitPerSec)
-	srv, err := rpc.NewServer(cfg, d.ports())
+	srv, err := rpc.NewServer(cfg, d.ports(), opts...)
 	if err != nil {
 		store.Close()
 		return nil, err

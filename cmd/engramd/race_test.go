@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"engram/internal/holder"
 	"engram/internal/truth"
 )
 
@@ -177,7 +178,7 @@ func TestShim_NoHolderEverAppears(t *testing.T) {
 		t.Fatalf("child must exit non-zero when no holder appears, got %v", waitErr)
 	}
 	if elapsed < 4*time.Second || elapsed > 12*time.Second {
-		t.Fatalf("exit took %v, want inside the ~%s window", elapsed, dialRetryWindow)
+		t.Fatalf("exit took %v, want inside the ~%s window", elapsed, holder.DialRetryWindow)
 	}
 	stderr := c.stderr.String()
 	if !strings.Contains(stderr, sock) {
