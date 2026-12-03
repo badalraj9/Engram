@@ -30,6 +30,7 @@ archives:
     name_template: "engram_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
+      - NOTICE
       - README.md
 
 checksum:
