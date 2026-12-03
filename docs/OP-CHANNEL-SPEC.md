@@ -101,6 +101,26 @@ vocabulary (see §4).
 - `tick.age_ms` = wall time since the last accepted tick; `-1` when no tick has ever
   run.
 
+{AMENDMENT 2026-11-26 (setup block, owner ruling) — `holder` carries the serving build identity.}
+`holder` gains three additive fields, field-for-field the values `engram version --json`
+prints (`internal/version.Info`), populated by the daemon from `version.Get()` at status time:
+
+```json
+"holder": {"pid": 21912, "socket": "D:\\engram-data\\engram.sock",
+           "version": "0.1.0", "commit": "9b462b6", "date": "2026-11-25T17:53:34Z"}
+```
+
+- Additive: clients that predate the fields ignore them, and an older holder sends them
+  empty. No gRPC change, no new endpoint, no write path.
+- Consumer rule, facts only, never a failing exit: `doctor` prints both identities and
+  classifies the pair — same build only when all three stamped values are equal; any
+  difference is "holder is a different build — restart it"; if either side is unstamped
+  (version `dev`, commit `none`, date `unknown`, or an older holder that sends no build
+  fields) the answer is "cannot confirm build match", never "match".
+- Setup's preflight may refuse to wire a host config against a mismatched holder.
+- Enforcement: the field-set pin in `internal/daemon/operator_test.go`
+  (`TestOperator_WireFields`) lists `version`, `commit`, `date`.
+
 ### 3.3 `receipts` — txn-close receipts
 
 Params: `limit` (default 20, max 200).
