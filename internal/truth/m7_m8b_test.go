@@ -61,15 +61,23 @@ func TestM7_WriteCostFlat(t *testing.T) {
 	written := 0
 	for _, total := range legs {
 		var lat []time.Duration
+		// Allocate diagnostic samples outside the timed path. The append
+		// component includes input construction, as the original total did.
+		appendLat := make([]time.Duration, 0, total-written)
+		syncLat := make([]time.Duration, 0, total-written)
 		for written < total {
 			start := time.Now()
 			if _, err := s.Append(m7Input(written)); err != nil {
 				t.Fatal(err)
 			}
+			appended := time.Now()
 			if err := s.Sync(); err != nil {
 				t.Fatal(err)
 			}
-			lat = append(lat, time.Since(start))
+			synced := time.Now()
+			lat = append(lat, synced.Sub(start))
+			appendLat = append(appendLat, appended.Sub(start))
+			syncLat = append(syncLat, synced.Sub(appended))
 			written++
 		}
 		// Compaction clause: GC between legs (tick-owned in production).
@@ -78,6 +86,8 @@ func TestM7_WriteCostFlat(t *testing.T) {
 		}
 		p := p99(lat)
 		t.Logf("M7: total=%d leg=%d p99=%v", total, len(lat), p)
+		// Component percentiles are not additive; the gate uses total p99.
+		t.Logf("M7 diagnostics: total=%d append_path_p99=%v sync_p99=%v", total, p99(appendLat), p99(syncLat))
 		if base == 0 {
 			base = p
 			continue
