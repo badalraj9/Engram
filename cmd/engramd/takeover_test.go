@@ -95,14 +95,39 @@ func exe(t *testing.T) string {
 	return exePath
 }
 
+// capturedOutput protects the R0 harness's pipe writers and live readers.
+// Snapshots own their bytes; callers parse them after releasing the lock.
+type capturedOutput struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *capturedOutput) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *capturedOutput) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Clone(b.buf.String())
+}
+
+func (b *capturedOutput) Len() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Len()
+}
+
 // child is one engramd-under-test process with captured stdout and
 // stderr (zero-byte / clean-stderr assertions) and a held-open stdin
 // (the MCP session).
 type child struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	stdout *strings.Builder
-	stderr *strings.Builder
+	stdout *capturedOutput
+	stderr *capturedOutput
 	done   chan error
 	exited chan struct{}
 }
@@ -115,8 +140,8 @@ type child struct {
 func launch(t *testing.T, mode string, extraEnv ...string) *child {
 	t.Helper()
 	c := &child{
-		stdout: &strings.Builder{},
-		stderr: &strings.Builder{},
+		stdout: &capturedOutput{},
+		stderr: &capturedOutput{},
 		done:   make(chan error, 1),
 		exited: make(chan struct{}),
 	}
@@ -130,21 +155,15 @@ func launch(t *testing.T, mode string, extraEnv ...string) *child {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	errPipe, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// exec.Cmd owns these copy goroutines and waits for both before Wait
+	// returns. Publishing done/exited therefore includes the final output.
+	cmd.Stdout = c.stdout
+	cmd.Stderr = c.stderr
 	c.cmd = cmd
 	c.stdin = stdin
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _, _ = io.Copy(c.stdout, out) }()
-	go func() { _, _ = io.Copy(c.stderr, errPipe) }()
 	go func() {
 		err := cmd.Wait()
 		c.done <- err
@@ -225,23 +244,123 @@ func (c *child) mcpCall(t *testing.T, id int, line string) map[string]any {
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, ln := range strings.Split(c.stdout.String(), "\n") {
-			ln = strings.TrimSpace(ln)
-			if !strings.HasPrefix(ln, "{") {
-				continue
-			}
-			var f map[string]any
-			if json.Unmarshal([]byte(ln), &f) != nil {
-				t.Fatalf("stdout is not JSON (purity broken): %q", ln)
-			}
-			if f["id"] == float64(id) {
-				return f
-			}
+		f, err := mcpResponse(c.stdout.String(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f != nil {
+			return f
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("no response to id %d (stdout %q)", id, c.stdout.String())
 	return nil
+}
+
+// A synchronized snapshot may end in the middle of a pipe write. Only a
+// newline-complete frame is eligible for JSON parsing or a purity failure.
+func mcpResponse(snapshot string, id int) (map[string]any, error) {
+	end := strings.LastIndexByte(snapshot, '\n')
+	if end < 0 {
+		return nil, nil
+	}
+	for _, ln := range strings.Split(snapshot[:end], "\n") {
+		ln = strings.TrimSpace(ln)
+		if !strings.HasPrefix(ln, "{") {
+			continue
+		}
+		var f map[string]any
+		if json.Unmarshal([]byte(ln), &f) != nil {
+			return nil, fmt.Errorf("stdout is not JSON (purity broken): %q", ln)
+		}
+		if f["id"] == float64(id) {
+			return f, nil
+		}
+	}
+	return nil, nil
+}
+
+// R0 output-capture regression: readers may inspect both streams while the
+// process writes. Linux -race must cover these accesses as well as final text.
+func TestR0_CapturedOutputConcurrentSnapshots(t *testing.T) {
+	var output capturedOutput
+	const writers, writes = 4, 128
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for j := 0; j < writes; j++ {
+				_, _ = io.WriteString(&output, "frame\n")
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	close(start)
+	for {
+		snapshot := output.String()
+		if len(snapshot)%len("frame\n") != 0 || snapshot != strings.Repeat("frame\n", len(snapshot)/len("frame\n")) {
+			t.Fatalf("corrupt snapshot: %q", snapshot)
+		}
+		_ = output.Len()
+		select {
+		case <-done:
+			want := strings.Repeat("frame\n", writers*writes)
+			if output.String() != want || output.Len() != len(want) {
+				t.Fatal("capture lost output")
+			}
+			return
+		default:
+		}
+	}
+}
+
+// R0 stdout purity: a partial frame waits; a malformed complete frame fails.
+func TestR0_MCPResponseFraming(t *testing.T) {
+	frame := `{"jsonrpc":"2.0","id":2,"result":{}}`
+	for _, tc := range []struct {
+		name, snapshot string
+		found, bad     bool
+	}{
+		{"empty", "", false, false},
+		{"partial JSON", `{"jsonrpc":`, false, false},
+		{"no delimiter", frame, false, false},
+		{"complete", frame + "\n", true, false},
+		{"complete CRLF", frame + "\r\n", true, false},
+		{"preceding frame", "{\"id\":1}\n" + frame + "\n", true, false},
+		{"partial next frame", frame + "\n{", true, false},
+		{"wrong id", "{\"id\":1}\n", false, false},
+		{"malformed complete", "{\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := mcpResponse(tc.snapshot, 2)
+			if (err != nil) != tc.bad || (got != nil) != tc.found {
+				t.Fatalf("got frame=%v err=%v; want found=%v bad=%v", got, err, tc.found, tc.bad)
+			}
+		})
+	}
+}
+
+// R0 exit observation includes drained output, even for a short-lived child.
+func TestR0_ChildOutputDrainedOnWait(t *testing.T) {
+	c := launch(t, "--version")
+	select {
+	case err := <-c.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("version child did not exit")
+	}
+	if out := c.stdout.String(); !strings.HasPrefix(out, "engram ") || !strings.HasSuffix(out, "\n") {
+		t.Fatalf("final stdout not drained: %q", out)
+	}
+	if c.stderr.Len() != 0 {
+		t.Fatalf("unexpected stderr: %q", c.stderr.String())
+	}
 }
 
 func dial(t *testing.T, sock string) *goClient.Client {
