@@ -7,9 +7,97 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
+
+// Discover selects an explicit, nearest project, or per-user config for the
+// operator CLI (BUILD-PLAN setup). Load itself retains legacy daemon semantics.
+// An empty result means no file exists; callers may still use defaults/env.
+func Discover(explicit string) (string, error) {
+	if explicit != "" {
+		return filepath.Abs(explicit)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	user, err := UserConfigPath()
+	if err != nil {
+		return "", err
+	}
+	return discoverAt(cwd, user)
+}
+
+func discoverAt(cwd, user string) (string, error) {
+	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
+		path := filepath.Join(dir, ".engram", "engram.toml")
+		if found, err := configExists(path); found || err != nil {
+			return path, err
+		}
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	if found, err := configExists(user); found || err != nil {
+		return user, err
+	}
+	return "", nil
+}
+
+func configExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("config: %s is not a regular file", path)
+	}
+	return true, nil
+}
+
+// UserConfigPath is the canonical shared config; it is distinct from data.
+func UserConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "engram", "engram.toml"), nil
+}
+
+// UserDataDir follows the owner-locked data locations, never UserCacheDir.
+func UserDataDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return userDataDir(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")), nil
+}
+
+func userDataDir(goos, home, local string) string {
+	switch goos {
+	case "windows":
+		if local == "" {
+			local = filepath.Join(home, "AppData", "Local")
+		}
+		return filepath.Join(local, "engram")
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "engram")
+	default:
+		return filepath.Join(home, ".local", "share", "engram")
+	}
+}
 
 // Config is the validated daemon configuration.
 type Config struct {

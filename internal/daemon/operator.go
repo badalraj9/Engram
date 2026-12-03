@@ -28,6 +28,7 @@ import (
 	"engram/internal/query"
 	"engram/internal/rpc"
 	"engram/internal/truth"
+	"engram/internal/version"
 )
 
 // opProvider adapts the daemon to operator.Provider.
@@ -168,11 +169,15 @@ func (p *opProvider) Status(_ context.Context, _ operator.StatusReq) (operator.S
 			}
 		}
 	}
+	build := version.Get()
 	return operator.StatusResp{
 		Counts: counts,
 		Bytes:  operator.Bytes{Used: d.store.LogicalSize(), Reserved: reserved},
 		Tick:   operator.TickInfo{Last: last, AgeMS: age},
-		Holder: operator.HolderInfo{PID: os.Getpid(), Socket: d.cfg.UDSPath},
+		Holder: operator.HolderInfo{
+			PID: os.Getpid(), Socket: d.cfg.UDSPath,
+			Version: build.Version, Commit: build.Commit, Date: build.Date,
+		},
 	}, nil
 }
 

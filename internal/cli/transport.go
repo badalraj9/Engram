@@ -33,7 +33,17 @@ func (a *App) config() (config.Config, error) {
 	if a.cfgLoaded {
 		return a.cfg, a.cfgErr
 	}
-	a.cfg, a.cfgErr = config.Load(a.ConfigPath)
+	path, err := config.Discover(a.ConfigPath)
+	if err == nil {
+		a.cfg, err = config.Load(path)
+	}
+	if err == nil && path != "" {
+		info, statErr := os.Stat(a.cfg.DataDir)
+		if statErr != nil || !info.IsDir() {
+			err = fmt.Errorf("configured memory directory unavailable at %s; restore it or run engram setup to choose a location (history is not recreated automatically)", a.cfg.DataDir)
+		}
+	}
+	a.cfgErr = err
 	a.cfgLoaded = true
 	return a.cfg, a.cfgErr
 }

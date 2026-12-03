@@ -223,3 +223,67 @@ func TestLoad_OpUDSPath(t *testing.T) {
 		t.Fatal("empty op_uds_path must fail closed")
 	}
 }
+
+// BUILD-PLAN setup: closest project wins, but discovery cannot escape the
+// nearest repository and accidentally adopt another project's memory.
+func TestDiscover_ProjectBoundary(t *testing.T) {
+	base := t.TempDir()
+	outer := filepath.Join(base, ".engram", "engram.toml")
+	repo := filepath.Join(base, "repo")
+	near := filepath.Join(repo, ".engram", "engram.toml")
+	user := filepath.Join(base, "user.toml")
+	for _, p := range []string{outer, near, user, filepath.Join(repo, ".git")} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("data_dir = \"store\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cwd := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := discoverAt(cwd, user); err != nil || got != near {
+		t.Fatalf("project = %q, %v; want %q", got, err, near)
+	}
+	if err := os.Remove(near); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := discoverAt(cwd, user); err != nil || got != user {
+		t.Fatalf("repository boundary = %q, %v; want user %q", got, err, user)
+	}
+	if err := os.Remove(user); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := discoverAt(cwd, user); err != nil || got != "" {
+		t.Fatalf("no config = %q, %v", got, err)
+	}
+	if err := os.Mkdir(near, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := discoverAt(cwd, user); err == nil {
+		t.Fatal("a config directory must fail, not fall back")
+	}
+}
+
+func TestDiscover_Explicit(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "explicit.toml")
+	got, err := Discover(want)
+	if err != nil || got != want {
+		t.Fatalf("explicit = %q, %v", got, err)
+	}
+}
+
+func TestSetup_PlatformData(t *testing.T) {
+	for _, tc := range []struct{ goos, local, want string }{
+		{"windows", "local", filepath.Join("local", "engram")},
+		{"windows", "", filepath.Join("home", "AppData", "Local", "engram")},
+		{"linux", "ignored", filepath.Join("home", ".local", "share", "engram")},
+		{"darwin", "ignored", filepath.Join("home", "Library", "Application Support", "engram")},
+	} {
+		if got := userDataDir(tc.goos, "home", tc.local); got != tc.want {
+			t.Fatalf("%s = %q, want %q", tc.goos, got, tc.want)
+		}
+	}
+}

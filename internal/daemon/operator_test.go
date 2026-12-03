@@ -22,6 +22,7 @@ import (
 	"engram/internal/operator"
 	"engram/internal/query"
 	"engram/internal/rpc"
+	"engram/internal/version"
 )
 
 func opInput(sub, pred, obj, src, ses string, acl rpc.AclTier) rpc.InputRecord {
@@ -179,6 +180,12 @@ func TestOperator_Status(t *testing.T) {
 	}
 	if st.Holder.PID != os.Getpid() || st.Holder.Socket != h.cfg.UDSPath {
 		t.Fatalf("holder identity: %+v (want pid %d socket %s)", st.Holder, os.Getpid(), h.cfg.UDSPath)
+	}
+	// SPEC §3.2 amendment: the status holder carries the serving
+	// binary's own build identity, not a client-supplied one.
+	if b := version.Get(); st.Holder.Version != b.Version ||
+		st.Holder.Commit != b.Commit || st.Holder.Date != b.Date {
+		t.Fatalf("holder build = %+v, want %+v", st.Holder, b)
 	}
 }
 
@@ -406,7 +413,8 @@ func TestOperator_WireFields(t *testing.T) {
 		"counts", "bytes", "tick", "holder")
 	check("bytes", operator.Bytes{}, "used", "reserved")
 	check("tick", operator.TickInfo{}, "last", "age_ms")
-	check("holder", operator.HolderInfo{}, "pid", "socket")
+	check("holder", operator.HolderInfo{}, "pid", "socket",
+		"version", "commit", "date")
 	check("receipts", operator.Receipt{
 		Tick: 1, AtUnixMS: 2, Closed: []string{"a"}, Synthesized: []string{"b"},
 		Counts: map[string]int{"expired": 1},

@@ -49,6 +49,57 @@ func Get() Info {
 	return info
 }
 
+// Stamped reports whether this identity came from a real build: the
+// release stamp plus the toolchain's VCS revision and time. An older
+// holder that predates the operator status build fields sends three
+// empty strings - that is unstamped, not a build named "".
+func (i Info) Stamped() bool {
+	return i.Version != "" && i.Version != "dev" &&
+		i.Commit != "" && i.Commit != "none" &&
+		i.Date != "" && i.Date != "unknown"
+}
+
+// Agreement is the verdict when two build identities are compared.
+type Agreement int
+
+const (
+	// CannotConfirm is the zero value and the safe answer: at least
+	// one side is unstamped, so the pair is no evidence either way.
+	CannotConfirm Agreement = iota
+	// SameBuild: all three stamped values are equal.
+	SameBuild
+	// DifferentBuild: at least one stamped value differs.
+	DifferentBuild
+)
+
+// Compare classifies two identities (owner ruling 2026-11-26, setup
+// block): every field counts, not the commit alone - a re-tag keeps
+// the commit but changes version, and a rebuild can keep version and
+// date while carrying another commit. Unstamped on either side is
+// CannotConfirm, never SameBuild.
+func Compare(a, b Info) Agreement {
+	if !a.Stamped() || !b.Stamped() {
+		return CannotConfirm
+	}
+	if a.Version == b.Version && a.Commit == b.Commit && a.Date == b.Date {
+		return SameBuild
+	}
+	return DifferentBuild
+}
+
+// String names the verdict so test failures and future logs read as
+// words, not integers.
+func (a Agreement) String() string {
+	switch a {
+	case SameBuild:
+		return "same build"
+	case DifferentBuild:
+		return "different build"
+	default:
+		return "cannot confirm"
+	}
+}
+
 // String is the one-line human form, identical in both binaries.
 func (i Info) String() string {
 	return fmt.Sprintf("engram %s (commit %s, %s)", i.Version, i.Commit, i.Date)

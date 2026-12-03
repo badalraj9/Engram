@@ -25,6 +25,7 @@ func runRecall(a *App, ctx context.Context, args []string) error {
 	fs := a.flagset("recall")
 	tier := fs.String("caller-tier", "user", "low|user|system")
 	budget := fs.Int("budget", 10, "max records")
+	why := fs.Bool("why", false, "explain eligibility and selection using the operator channel")
 	terms, err := parseAnywhere(fs, args)
 	if err != nil {
 		return usagef("%v", err)
@@ -45,6 +46,27 @@ func runRecall(a *App, ctx context.Context, args []string) error {
 	}
 	if processing.Rank(rpc.AclTier(*tier)) < 0 {
 		return usagef("--caller-tier must be low, user or system")
+	}
+	if *why {
+		c, cctx, cancel, err := a.dialOperator(ctx)
+		if err != nil {
+			return err
+		}
+		defer cancel()
+		defer c.Close()
+		explanation, err := c.Explain(cctx, operator.ExplainReq{
+			Terms: terms, CallerTier: *tier, Budget: *budget,
+		})
+		if err != nil {
+			return err
+		}
+		if err := validateWhy(explanation); err != nil {
+			return err
+		}
+		if a.JSON {
+			return writeJSON(a.Stdout, explanation)
+		}
+		return writeWhy(a.Stdout, explanation)
 	}
 	c, cctx, cancel, err := a.dialMemory(ctx)
 	if err != nil {

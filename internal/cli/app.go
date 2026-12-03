@@ -37,6 +37,7 @@ const DefaultTimeout = 10 * time.Second
 // App is one invocation's environment. Tests drive it through Run;
 // nothing here reaches os.Stdout/os.Stdin directly.
 type App struct {
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
 
@@ -128,7 +129,13 @@ func isBoolFlag(f *flag.Flag) bool {
 // return the process exit code. It writes only through stdout and
 // stderr.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	a := &App{Stdout: stdout, Stderr: stderr, Timeout: DefaultTimeout}
+	return RunWithInput(ctx, args, strings.NewReader(""), stdout, stderr)
+}
+
+// RunWithInput supplies setup's input explicitly. No command infers a mode
+// from terminal state; Run remains available for existing read-only callers.
+func RunWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	a := &App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Timeout: DefaultTimeout}
 	fs := flag.NewFlagSet("engram", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // usage is printed where Run decides
 	fs.StringVar(&a.ConfigPath, "config", "", "TOML config path (empty = defaults + ENGRAM_* env)")
@@ -182,6 +189,7 @@ func (a *App) usage(fs *flag.FlagSet, w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  engram [--config path] [--json] [--timeout duration] <command> [arguments]")
+	fmt.Fprintln(w, "  engram recall <terms...> [--caller-tier user] [--budget 10] [--why] [--json]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  help    show this help")

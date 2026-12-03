@@ -20,6 +20,16 @@ import (
 // env) wins verbatim; existing registrations that pin both variables
 // are byte-for-byte unaffected.
 func Load(path string) (Config, error) {
+	return load(path, true)
+}
+
+// LoadStored reads configuration without folding process environment into it.
+// Setup uses it so rerunning setup never persists incidental env overrides.
+func LoadStored(path string) (Config, error) {
+	return load(path, false)
+}
+
+func load(path string, environment bool) (Config, error) {
 	cfg := Default()
 	// Empty UDSPath is the sentinel meaning "no source set one" —
 	// Default's derived value is discarded here so the derivation
@@ -36,8 +46,10 @@ func Load(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	if err := applyEnv(&cfg); err != nil {
-		return Config{}, err
+	if environment {
+		if err := applyEnv(&cfg); err != nil {
+			return Config{}, err
+		}
 	}
 	if strings.TrimSpace(cfg.UDSPath) == "" {
 		cfg.UDSPath = filepath.Join(cfg.DataDir, "engram.sock")
@@ -49,6 +61,63 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// Write stores the complete config in the subset understood by our reader.
+// The prior file remains intact until the synced replacement is ready.
+func Write(path string, cfg Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Engram configuration\n")
+	fmt.Fprintf(&b, "data_dir = %s\nuds_path = %s\nop_uds_path = %s\n",
+		strconv.Quote(cfg.DataDir), strconv.Quote(cfg.UDSPath), strconv.Quote(cfg.OpUDSPath))
+	fmt.Fprintf(&b, "beta = %s\ndim = %d\nworking_cap = %d\nabstain_threshold = %s\n",
+		strconv.FormatFloat(cfg.Beta, 'g', -1, 64), cfg.Dim, cfg.WorkingCap,
+		strconv.FormatFloat(cfg.AbstainThreshold, 'g', -1, 64))
+	fmt.Fprintf(&b, "trust_low = %s\ntrust_user = %s\ntrust_system = %s\nrate_limit_per_sec = %d\n",
+		strconv.FormatFloat(cfg.TrustLow, 'g', -1, 64), strconv.FormatFloat(cfg.TrustUser, 'g', -1, 64),
+		strconv.FormatFloat(cfg.TrustSystem, 'g', -1, 64), cfg.RateLimitPerSec)
+	fmt.Fprintf(&b, "compaction_guard = %t\npanel_port = %d\npanel_token = %s\n",
+		cfg.CompactionGuard, cfg.PanelPort, strconv.Quote(cfg.PanelToken))
+	return WriteAtomic(path, []byte(b.String()), 0o600)
+}
+
+// WriteAtomic syncs and closes a sibling temporary file before replacement.
+// Go uses replace-existing rename on Windows. Abrupt-process tests cover both
+// sides of that boundary on the executing filesystem; this is not a claim
+// about power-loss guarantees on every possible filesystem.
+func WriteAtomic(path string, body []byte, mode os.FileMode) error {
+	return writeAtomic(path, body, mode, nil)
+}
+
+func writeAtomic(path string, body []byte, mode os.FileMode, beforeReplace func()) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".engram-write-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // Only this invocation's uncommitted temporary file.
+	defer f.Close()
+	if err := f.Chmod(mode); err != nil {
+		return err
+	}
+	if _, err := f.Write(body); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if beforeReplace != nil {
+		beforeReplace()
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // parseTOML parses a flat subset of TOML: [section] headers and

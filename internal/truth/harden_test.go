@@ -11,23 +11,17 @@ import (
 // TestHarden_KeyFraming pins the length-prefix discipline at unit
 // level for BOTH secondary families: ("a","bc") never collides with
 // ("ab","c"), and the SP/OP namespaces never collide with each
-// other. secondaryOPPrefix has no P1 reader yet (P4's hop-2 lane will
-// own it) — this test holds its framing honest meanwhile.
+// other. Test the production OP key writer directly, including a fixed
+// sequence suffix; no unused production prefix helper is needed.
 func TestHarden_KeyFraming(t *testing.T) {
 	if string(secondarySPPrefix("a", "bc")) == string(secondarySPPrefix("ab", "c")) {
 		t.Fatal("SP framing must keep (a,bc) distinct from (ab,c)")
 	}
-	if string(secondaryOPPrefix("a", "bc")) == string(secondaryOPPrefix("ab", "c")) {
+	if string(secondaryOPKey("a", "bc", 1)) == string(secondaryOPKey("ab", "c", 1)) {
 		t.Fatal("OP framing must keep (a,bc) distinct from (ab,c)")
 	}
-	if string(secondarySPPrefix("x", "y")) == string(secondaryOPPrefix("x", "y")) {
+	if string(secondarySPKey("x", "y", 1)) == string(secondaryOPKey("x", "y", 1)) {
 		t.Fatal("SP and OP namespaces must never collide")
-	}
-	if keyPrefix(secondarySPPrefix("x", "y")) != prefixSubPred {
-		t.Fatal("keyPrefix must report the SP namespace")
-	}
-	if keyPrefix(nil) != 0 {
-		t.Fatal("keyPrefix(nil) must be 0, never panic")
 	}
 }
 

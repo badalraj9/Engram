@@ -191,10 +191,18 @@ type TickInfo struct {
 	AgeMS int64 `json:"age_ms"`
 }
 
-// HolderInfo identifies the serving process and its gRPC socket.
+// HolderInfo identifies the serving process, its gRPC socket, and its
+// build (SPEC §3.2 amendment 2026-11-26): Version/Commit/Date are
+// field-for-field internal/version.Info, populated by the daemon from
+// version.Get() so a client can tell it is talking to yesterday's
+// binary after an upgrade. Additive - clients that predate the fields
+// ignore them, and an older holder sends them empty.
 type HolderInfo struct {
-	PID    int    `json:"pid"`
-	Socket string `json:"socket"`
+	PID     int    `json:"pid"`
+	Socket  string `json:"socket"`
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Date    string `json:"date"`
 }
 
 // StatusResp is per-status counts plus footprint and tick state.

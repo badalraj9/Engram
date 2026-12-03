@@ -11,4 +11,5 @@ var verbs = map[string]verbFunc{
 	"doctor":  runDoctor,
 	"version": runVersion,
 	"mcp":     runMCP,
+	"setup":   runSetup,
 }
