@@ -50,6 +50,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/stats"
 
 	"engram/internal/config"
 	"engram/internal/telemetry"
@@ -103,29 +104,54 @@ type Server struct {
 	cfg     config.Config
 	metrics *telemetry.Registry
 	thresh  float64
+	// stats is the optional connection observer. The holder uses it to
+	// count live MCP sessions; ordinary servers leave it nil and the
+	// grpc server is built exactly as before.
+	stats stats.Handler
 
 	grpcSrv *grpc.Server
 	sock    string
 }
 
+// Option configures a Server at construction. Options are additive:
+// no wire shape, no port and no store behavior changes.
+type Option func(*Server)
+
+// WithStatsHandler attaches a connection observer to the grpc server.
+// Nil is accepted and means "no observer".
+func WithStatsHandler(h stats.Handler) Option {
+	return func(s *Server) { s.stats = h }
+}
+
 // NewServer wires a daemon over validated config + ports. The abstain
 // threshold seeds from cfg and refreshes on every consolidate tick
 // (FR16 wiring).
-func NewServer(cfg config.Config, ports Ports) (*Server, error) {
+func NewServer(cfg config.Config, ports Ports, opts ...Option) (*Server, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	return &Server{
+	s := &Server{
 		ports:   ports,
 		cfg:     cfg,
 		metrics: telemetry.New(),
 		thresh:  cfg.AbstainThreshold,
-	}, nil
+	}
+	for _, o := range opts {
+		o(s)
+	}
+	return s, nil
 }
 
 // Metrics exposes the registry for host-side scraping (no wire
 // exposure in P5 — inspect is deferred post-v1).
 func (s *Server) Metrics() *telemetry.Registry { return s.metrics }
+
+// Threshold is the currently effective abstain threshold: cfg-seeded,
+// tick-refreshed (FR16). Read-only accessor for the operator channel,
+// which must explain with the same arithmetic the wire recall uses.
+// The caller serializes against ticks (the daemon's read lock); this
+// accessor adds no lock of its own.
+func (s *Server) Threshold() float64 { return s.thresh }
 
 // Serve binds sock (removing a stale file first), chmods 0600, and
 // serves gRPC until Stop or failure. Blocks the caller — the host
@@ -141,7 +167,11 @@ func (s *Server) Serve(sock string) error {
 		return err
 	}
 	s.sock = sock
-	s.grpcSrv = grpc.NewServer()
+	var gopts []grpc.ServerOption
+	if s.stats != nil {
+		gopts = append(gopts, grpc.StatsHandler(s.stats))
+	}
+	s.grpcSrv = grpc.NewServer(gopts...)
 	engrampb.RegisterEngramServer(s.grpcSrv, s)
 	return s.grpcSrv.Serve(lis)
 }

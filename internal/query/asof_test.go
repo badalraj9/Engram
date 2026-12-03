@@ -165,3 +165,61 @@ func TestAsof_TransactionAxis(t *testing.T) {
 		t.Fatal("unknown caller must fail closed")
 	}
 }
+
+// TestAsofAll_NoTierFilter pins the operator channel's history rule
+// (OP-CHANNEL-SPEC §3.4): AsOfAll is the same read without the caller
+// filter, and it still refuses to filter by current-belief status.
+func TestAsofAll_NoTierFilter(t *testing.T) {
+	e, s, _ := qsetup(t)
+	sys := qin("hx9k", "owns", "vault", "ops", "s0", rpc.ACLUser)
+	sys.ACL = rpc.ACLSystem
+	sys.ValidTime = rpc.Interval{From: 1_000, To: 1 << 62}
+	if _, err := e.Emit(sys); err != nil {
+		t.Fatalf("emit sys: %v", err)
+	}
+	old, err := e.Emit(qin("py4m", "holds", "shed", "s", "s1", rpc.ACLUser))
+	if err != nil {
+		t.Fatalf("emit user: %v", err)
+	}
+	if _, _, err := e.Correct(intake.CorrectHint{Subject: "py4m", Predicate: "holds", Object: "shed"},
+		qin("py4m", "holds", "garage", "s", "s2", rpc.ACLUser)); err != nil {
+		t.Fatalf("correct: %v", err)
+	}
+	now := int64(2_000)
+
+	// The system row: only the unfiltered read sees it.
+	sysHist, err := AsOfAll(s, "hx9k", "owns", now, rpc.AxisValid)
+	if err != nil {
+		t.Fatalf("as_of_all sys: %v", err)
+	}
+	if len(sysHist) != 1 || sysHist[0].ACL != rpc.ACLSystem {
+		t.Fatalf("all-tier history must hold the system version, got %+v", sysHist)
+	}
+	lowSys, err := AsOf(s, "hx9k", "owns", now, rpc.AxisValid, rpc.ACLLow)
+	if err != nil {
+		t.Fatalf("as_of low: %v", err)
+	}
+	if len(lowSys) != 0 {
+		t.Fatalf("caller-bound as_of must stay narrow, got %+v", lowSys)
+	}
+
+	// The user row: both versions regardless of the closed one's
+	// TOMBSTONED status (M6: history is not rewritten).
+	hist, err := AsOfAll(s, "py4m", "holds", now, rpc.AxisValid)
+	if err != nil {
+		t.Fatalf("as_of_all: %v", err)
+	}
+	if len(hist) != 2 {
+		t.Fatalf("history must hold both versions, got %d: %+v", len(hist), hist)
+	}
+	seen := map[string]bool{}
+	for _, r := range hist {
+		seen[r.ID] = true
+	}
+	if !seen[old.ID] {
+		t.Fatal("corrected-away version must still appear in history")
+	}
+	if _, err := AsOfAll(s, "py4m", "holds", now, rpc.Axis("sideways")); err == nil {
+		t.Fatal("AsOfAll must pass the axis through and fail closed")
+	}
+}

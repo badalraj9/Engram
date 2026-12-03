@@ -1,0 +1,54 @@
+# GoReleaser v2 - one archive per platform containing BOTH binaries.
+# Windows is the supported v0 target; linux/darwin builds are shipped
+# as EXPERIMENTAL (release header below).
+version: 2
+
+project_name: engram
+
+builds:
+  - id: engram
+    main: ./cmd/engram
+    binary: engram
+    env: [CGO_ENABLED=0]
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X engram/internal/version.Version={{ .Version }}
+  - id: engramd
+    main: ./cmd/engramd
+    binary: engramd
+    env: [CGO_ENABLED=0]
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X engram/internal/version.Version={{ .Version }}
+
+archives:
+  - id: engram
+    ids: [engram, engramd]
+    formats: [zip]
+    name_template: "engram_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev"
+
+changelog:
+  sort: asc
+
+release:
+  draft: true
+  header: |
+    Windows is the supported v0 target. Linux and macOS builds are
+    EXPERIMENTAL: they are cross-built and CI-compiled, not yet run
+    through the clean-machine gate.
+
+    Upgrading: if a holder from an older build is still running, restart
+    it before using the new CLI - `engram doctor` reports the holder it
+    reached.

@@ -96,7 +96,7 @@ func Consolidate(store *truth.Store, idx *index.Index, tick, wallNow int64) (Res
 	if err != nil {
 		return Result{}, err
 	}
-	res.Consolidated = cons
+	res.Consolidated = len(cons)
 	// P2 E1 (amended 2026-11-13, F1): validity sweep — expiry closes
 	// expired windows, activation wakes SCHEDULED versions whose
 	// window opened. The tick as closer, before economics runs.
@@ -133,7 +133,29 @@ func Consolidate(store *truth.Store, idx *index.Index, tick, wallNow int64) (Res
 	res.Retired = len(retired)
 	res.Pruned = len(expired) + len(retired)
 	res.Thresholds = th
-	if err := store.CommitTick(tick); err != nil {
+	// The receipt is the tick's explanation written with the tick's
+	// effects (SPEC §6): closed versions and synthesized summaries
+	// are not reconstructable after the fact, so they are recorded in
+	// the same transaction as the high-water mark and covered by the
+	// same Sync.
+	closed := append(append([]string(nil), expired...), retired...)
+	sort.Strings(closed)
+	sort.Strings(cons)
+	receipt := truth.Receipt{
+		Tick:        tick,
+		AtUnixMS:    wallNow / 1_000_000,
+		Closed:      closed,
+		Synthesized: cons,
+		Counts: map[string]int{
+			"swept":        res.Swept,
+			"consolidated": res.Consolidated,
+			"expired":      res.Expired,
+			"activated":    res.Activated,
+			"retired":      res.Retired,
+			"pruned":       res.Pruned,
+		},
+	}
+	if err := store.CommitTickWithReceipt(tick, receipt); err != nil {
 		return Result{}, err
 	}
 	// Single Sync covers the tick: ack implies durability (frozen).
@@ -210,7 +232,8 @@ func overlap(a, b rpc.Interval) bool {
 // SUMMARY per qualifying cluster via deterministic template
 // composition (never generation — NFR2's most at-risk boundary).
 // Acceptance is gated by the probe-distortion test D_probe <= accept.
-func consolidate(store *truth.Store, idx *index.Index, tick int64, accept float64) (int, error) {
+// Returns the synthesized record IDs (the receipt's Synthesized row).
+func consolidate(store *truth.Store, idx *index.Index, tick int64, accept float64) ([]string, error) {
 	live := liveIndex(store, idx)
 	groups := make(map[string][]rpc.Record)
 	for _, r := range live {
@@ -235,13 +258,13 @@ func consolidate(store *truth.Store, idx *index.Index, tick int64, accept float6
 	// summarize fresh.
 	covered, err := coveredSets(store)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	staged, err := store.ListStaged()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var ids []string
 	for _, k := range keys {
 		if covered[setKey(memberIDs(groups[k]))] {
 			continue
@@ -252,12 +275,12 @@ func consolidate(store *truth.Store, idx *index.Index, tick int64, accept float6
 		}
 		derived, err := store.AppendDerived(recordInput(rec), rpc.RecordSummary, memberIDs(groups[k]))
 		if err != nil {
-			return n, err
+			return ids, err
 		}
 		idx.Add(derived, staged)
-		n++
+		ids = append(ids, derived.ID)
 	}
-	return n, nil
+	return ids, nil
 }
 
 // synthesize composes a SUMMARY from a cluster deterministically:

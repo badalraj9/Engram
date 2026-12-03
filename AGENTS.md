@@ -123,3 +123,11 @@ To pick up full context, read in this order (docs first, then the exact code the
 6. `docs/TECH-STACK.md` §2.5/§2.6 — Badger rules, versioned secondaries, what the index layer owns.
 7. Code: `internal/processing/gate.go` (`Outcome` — the contract P4 executes), `matcher.go` (`Normalize`/`Key` — P3 must share them), `internal/truth/store_iface.go` (execution primitives), `keys.go` (framing discipline).
 8. Baselines: Match 48µs / Decide 763µs per 200 candidates (i5-12450H, unindexed scan — P3's index replaces it, these are the before-numbers).
+
+## 9. Storage discipline (owner ruling 2026-12-02)
+
+- Minimize build/test disk churn. Reuse one known cache and a contained temporary directory; do not create fresh caches for each command.
+- Keep package/build parallelism low on this machine and check storage when running substantial suites.
+- Clean up verified session-created temporary artifacts when finished, within the owner's cleanup authorization. Never confuse temporary test stores with real Engram memory.
+- The owner handles broad periodic cache cleanup. Do not schedule cleanup or purge unrelated npm, Go, Codex, system, or personal files on that basis.
+- Keep the tree free of generated test configuration. Tests must have a temporary repository boundary so project discovery cannot reach the actual checkout.

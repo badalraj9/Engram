@@ -88,15 +88,6 @@ func secondarySPPrefix(sub, pred string) []byte {
 	return k
 }
 
-// secondaryOPPrefix is the lookup prefix for one (object,predicate).
-func secondaryOPPrefix(obj, pred string) []byte {
-	k := make([]byte, 0, 32)
-	k = append(k, prefixObjPred)
-	k = frameComponent(k, obj)
-	k = frameComponent(k, pred)
-	return k
-}
-
 // parseSeqFromKey extracts the trailing big-endian sequence.
 // Primary keys are exactly 9 bytes; secondary keys end in 8 seq bytes
 // after framed components (minimal structural check only).
@@ -105,12 +96,4 @@ func parseSeqFromKey(key []byte) (uint64, error) {
 		return 0, rpc.E(rpc.CodeCorruptIndex, fmt.Sprintf("short key (%d bytes)", len(key)))
 	}
 	return binary.BigEndian.Uint64(key[len(key)-8:]), nil
-}
-
-// keyPrefix returns the single-byte prefix namespace of key.
-func keyPrefix(key []byte) byte {
-	if len(key) == 0 {
-		return 0
-	}
-	return key[0]
 }

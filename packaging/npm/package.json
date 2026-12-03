@@ -1,0 +1,27 @@
+{
+  "name": "@engram-memory/cli",
+  "version": "0.0.0-dev",
+  "private": true,
+  "description": "Local, inspectable memory for AI tools",
+  "license": "Apache-2.0",
+  "bin": {
+    "engram": "cli.cjs"
+  },
+  "files": ["cli.cjs", "platforms.cjs", "postinstall.cjs", "LICENSE", "NOTICE", "README.md"],
+  "engines": { "node": ">=20" },
+  "os": ["win32", "linux", "darwin"],
+  "cpu": ["x64", "arm64"],
+  "scripts": {
+    "postinstall": "node postinstall.cjs",
+    "test": "node --test npm.test.cjs"
+  },
+  "optionalDependencies": {
+    "@engram-memory/native-win32-x64": "0.0.0-dev",
+    "@engram-memory/native-win32-arm64": "0.0.0-dev",
+    "@engram-memory/native-linux-x64": "0.0.0-dev",
+    "@engram-memory/native-linux-arm64": "0.0.0-dev",
+    "@engram-memory/native-darwin-x64": "0.0.0-dev",
+    "@engram-memory/native-darwin-arm64": "0.0.0-dev"
+  },
+  "publishConfig": { "access": "public" }
+}
