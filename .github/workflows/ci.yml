@@ -23,15 +23,15 @@ jobs:
         run: go test -race -skip '^TestM5_Performance$' ./...
 
   performance:
-    name: M5 performance (linux, no race)
+    name: performance (M5/M7, linux, no race)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: M5 timing gate (unchanged thresholds)
-        run: go test -count=1 -run '^TestM5_Performance$' -v ./internal/dynamics
+      - name: M5 and M7 timing gates
+        run: go test -p=1 -count=1 -v -run '^(TestM5_Performance|TestM7_WriteCostFlat)$' ./internal/dynamics ./internal/truth
 
   build:
     name: build ${{ matrix.goos }}/${{ matrix.goarch }}
