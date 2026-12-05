@@ -1,0 +1,116 @@
+name: Prepare release files
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, for example v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      CGO_ENABLED: "0"
+      GOMAXPROCS: "2"
+      GOFLAGS: "-p=1"
+      CI: "true"
+      ENGRAM_SKIP_SETUP: "1"
+      npm_config_cache: ${{ runner.temp }}/npm-cache
+
+    steps:
+      - name: Validate tag format
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Use a release tag such as v0.1.0"
+            exit 1
+          }
+
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tagged commit belongs to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          test -z "$(git status --porcelain)"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build versioned archives without publishing
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.20.3
+          args: release --skip=publish --parallelism=1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify release identity
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+
+          with open("dist/metadata.json") as f:
+              metadata = json.load(f)
+
+          expected = os.environ["RELEASE_TAG"].removeprefix("v")
+          commit = subprocess.check_output(
+              ["git", "rev-parse", "HEAD"], text=True
+          ).strip()
+
+          assert metadata["version"] == expected, metadata
+          assert metadata["commit"] == commit, metadata
+          print(f"Verified version {expected}, commit {commit}")
+          PY
+
+      - name: Prepare npm packages
+        run: node packaging/npm/prepare.cjs dist dist/npm --publishable
+
+      - name: Pack npm packages without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/npm-tarballs
+          for package_dir in dist/npm/*; do
+            npm pack "$PWD/$package_dir" \
+              --offline \
+              --ignore-scripts \
+              --pack-destination "$PWD/dist/npm-tarballs"
+          done
+          test "$(find dist/npm-tarballs -name '*.tgz' | wc -l)" -eq 7
+
+      - name: Verify archive checksums
+        working-directory: dist
+        run: sha256sum --check checksums.txt
+
+      - name: Upload files for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-${{ inputs.tag }}-review
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/*.zip
+            dist/checksums.txt
+            dist/metadata.json
+            dist/npm-tarballs/*.tgz
