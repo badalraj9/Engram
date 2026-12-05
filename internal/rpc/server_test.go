@@ -2,8 +2,13 @@ package rpc_test
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -168,5 +173,44 @@ func TestServer_BadConfig(t *testing.T) {
 	cfg.DataDir = ""
 	if _, err := rpc.NewServer(cfg, testPorts()); err == nil {
 		t.Fatal("empty data dir must fail")
+	}
+}
+
+// TestServer_StopUnblocksServe pins the lifecycle contract the CLI
+// fixture relies on: Serve and Stop run in different goroutines, a Stop
+// after the socket appears always unblocks Serve, and a second Stop is
+// harmless. Run under -race, this is the regression test for the
+// grpcSrv/sock handoff.
+func TestServer_StopUnblocksServe(t *testing.T) {
+	s := testServer(t)
+	sock := filepath.Join(t.TempDir(), "engram.sock")
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- s.Serve(sock) }()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("socket never appeared")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.Stop()
+	select {
+	case err := <-serveErr:
+		// Stop before Serve reaches its accept loop returns
+		// ErrServerStopped; a normal drain returns nil. Both are
+		// contractually clean.
+		if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Fatalf("Serve after Stop: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Stop did not unblock Serve")
+	}
+	s.Stop()
+	if _, err := os.Stat(sock); !os.IsNotExist(err) {
+		t.Fatalf("socket %s not removed after Stop: %v", sock, err)
 	}
 }

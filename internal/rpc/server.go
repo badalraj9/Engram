@@ -109,6 +109,10 @@ type Server struct {
 	// grpc server is built exactly as before.
 	stats stats.Handler
 
+	// grpcSrv/sock are the serving lifecycle: written by Serve and read
+	// by Stop from another goroutine. srvMu is the handoff, never held
+	// across GracefulStop (which waits for in-flight RPCs that take mu).
+	srvMu   sync.Mutex
 	grpcSrv *grpc.Server
 	sock    string
 }
@@ -155,8 +159,20 @@ func (s *Server) Threshold() float64 { return s.thresh }
 
 // Serve binds sock (removing a stale file first), chmods 0600, and
 // serves gRPC until Stop or failure. Blocks the caller — the host
-// owns the goroutine, never the server.
+// owns the goroutine, never the server. The grpc server is built and
+// published before the socket exists, so a concurrent Stop that runs
+// once the socket appears always has a server to drain.
 func (s *Server) Serve(sock string) error {
+	var gopts []grpc.ServerOption
+	if s.stats != nil {
+		gopts = append(gopts, grpc.StatsHandler(s.stats))
+	}
+	gsrv := grpc.NewServer(gopts...)
+	engrampb.RegisterEngramServer(gsrv, s)
+	s.srvMu.Lock()
+	s.grpcSrv = gsrv
+	s.sock = sock
+	s.srvMu.Unlock()
 	_ = os.Remove(sock)
 	lis, err := net.Listen("unix", sock)
 	if err != nil {
@@ -166,24 +182,21 @@ func (s *Server) Serve(sock string) error {
 		lis.Close()
 		return err
 	}
-	s.sock = sock
-	var gopts []grpc.ServerOption
-	if s.stats != nil {
-		gopts = append(gopts, grpc.StatsHandler(s.stats))
-	}
-	s.grpcSrv = grpc.NewServer(gopts...)
-	engrampb.RegisterEngramServer(s.grpcSrv, s)
-	return s.grpcSrv.Serve(lis)
+	return gsrv.Serve(lis)
 }
 
 // Stop drains (no new RPCs, in-flight complete) and removes the socket
-// file. Unblocks Serve.
+// file. Unblocks Serve. Safe to call concurrently with Serve; a second
+// Stop is harmless (grpc servers stop idempotently).
 func (s *Server) Stop() {
-	if s.grpcSrv != nil {
-		s.grpcSrv.GracefulStop()
+	s.srvMu.Lock()
+	gsrv, sock := s.grpcSrv, s.sock
+	s.srvMu.Unlock()
+	if gsrv != nil {
+		gsrv.GracefulStop()
 	}
-	if s.sock != "" {
-		_ = os.Remove(s.sock)
+	if sock != "" {
+		_ = os.Remove(sock)
 	}
 }
 
