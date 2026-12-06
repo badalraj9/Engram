@@ -21,7 +21,7 @@ jobs:
       GOFLAGS: "-p=1"
       CI: "true"
       ENGRAM_SKIP_SETUP: "1"
-      npm_config_cache: ${{ runner.temp }}/npm-cache
+      npm_config_cache: /tmp/engram-npm-cache
 
     steps:
       - name: Validate tag format
