@@ -1,3 +1,30 @@
+# Releasing Memuvi
+
+{CURRENT 2026-12-06 — presentation name and published preview}
+
+Memuvi is the owner-approved public product name for the project previously called Engram. This is a documentation and visual-brand transition only. Keep the published `@engram-memory/cli` package and six `@engram-memory/native-*` payloads, `engram`/`engramd` executable names, module/proto identifiers, environment variables, configuration keys, data paths, repository URL, and existing release tag intact. Do not advertise an unregistered `memuvi` package or command. A technical/package rename requires a separately approved migration plan.
+
+The owner published [v0.1.0](https://github.com/badalraj9/Engram/releases/tag/v0.1.0) with six platform ZIPs and `checksums.txt`, and the seven npm packages at 0.1.0 under the preview tag `next`. Release identity is commit `7323e594b249`. Current installation:
+
+```sh
+npm install -g @engram-memory/cli@next
+engram version --json
+engram setup
+```
+
+The owner observed a working npm registry install and stamped version on Windows, then automatic setup opening from normal PowerShell. The earlier no-window observation occurred in the agent's built-in terminal, whose desktop context was absent; it is not evidence of a normal PowerShell incompatibility. Colab installed the published Linux x64 payload, reported the correct version, and produced a read-only setup preview without building source. Linux/macOS remain experimental. The Colab check does not prove MCP remember/recall, and the complete Windows archive-to-host check on a separate machine without Go remains unverified. The owner reported merged CI green; no CI rerun is performed by this documentation change.
+
+During npm publication, the registry displayed temporary `0.0.0-stage` placeholders and initially returned 404 for CLI installation. The user account's Staged Packages page was empty; later all seven package pages showed 0.1.0 and installation succeeded. Do not infer an uncompleted approval step from that placeholder alone. Inspect the actual registry version/dist-tags and any pending staged entry before retrying or approving an upload. Preserve npm authentication prompts for the owner and keep tokens/2FA codes out of repository files and chat.
+
+For subsequent releases, choose a new version and validate its exact tag/commit. Do not recreate/move `v0.1.0`, republish its immutable package versions, or promote `next` to `latest` as part of rebranding. Existing published archives and npm tarballs are unchanged by edits to the current README.
+
+The new README references `docs/assets/memuvi-logo.png`. If a later release should show the logo inside extracted archives or npm package READMEs, separately plan how those distributions include or resolve the asset; this change does not alter package/archive file lists.
+
+[SUPERSEDED 2026-12-06: pre-publication availability, unknown scope ownership, and future-tense v0.1.0 instructions in the historical guide below are replaced by the evidence above. The still-unverified clean-machine gate is explicitly retained as a limitation; publication does not prove it passed. Historical text and commands are preserved, not instructions to repeat this release.]
+
+<details>
+<summary>Historical Engram release guide and preparation evidence</summary>
+
 # Releasing Engram
 
 One tag produces ONE archive per platform containing BOTH binaries.
@@ -230,3 +257,5 @@ engram version --json
 ```
 
 Confirm the installed version, automatic window (or truthful fallback), setup cancellation/rerun and real host recall. The default `npm install -g @engram-memory/cli` will only work once a `latest` release exists; publishing with `--tag next` does not create that promise. Update public instructions with the actual scope/version/tag when it exists. This guide does not authorize publishing or promoting `next` to `latest`.
+
+</details>
